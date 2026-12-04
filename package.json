@@ -1,0 +1,22 @@
+{
+  "name": "stripe-webhook-order-sync",
+  "version": "1.0.0",
+  "description": "Idempotent Stripe and webhook order fulfillment service in TypeScript with raw-body signature verification and replay protection.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
