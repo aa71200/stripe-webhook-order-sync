@@ -1,5 +1,7 @@
 # stripe-webhook-order-sync
 
+[![CI](https://github.com/aa71200/stripe-webhook-order-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/aa71200/stripe-webhook-order-sync/actions/workflows/ci.yml)
+
 Small TypeScript service for verifying payment webhooks against raw request bytes and keeping order fulfillment idempotent when events arrive twice or out of order.
 
 ## Why raw bytes and monotonic states matter
