@@ -2,19 +2,71 @@
 
 [![CI](https://github.com/aa71200/stripe-webhook-order-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/aa71200/stripe-webhook-order-sync/actions/workflows/ci.yml)
 
-Small TypeScript service for verifying payment webhooks against raw request bytes and keeping order fulfillment idempotent when events arrive twice or out of order.
+A focused TypeScript/Node.js service for verifying Stripe-style payment webhooks against raw request bytes and keeping order state idempotent when webhooks arrive twice, concurrently, or out of order.
 
-## Why raw bytes and monotonic states matter
+## The problem this solves
 
-Putting a standard `JSON.parse` middleware in front of a payment webhook handler rewrites whitespace and key order, which breaks HMAC verification against `Stripe-Signature`. Reading the raw `Buffer` first avoids silent 400 rejections on valid events.
+1. **Broken HMAC checks behind JSON middleware:** Putting `JSON.parse` in front of a webhook route alters key order and whitespace, breaking `Stripe-Signature` verification. This server reads the bounded raw `Buffer` first (`1 MiB` default, `413` above limit) before parsing JSON.
+2. **Duplicate or out-of-order events:** Gateways retry on timeouts, and a delayed `payment_intent.payment_failed` can land after `checkout.session.completed`. `OrderFulfillmentLedger` deduplicates by event ID, locks per order ID, checks minor-unit amounts and currencies, and blocks backward state transitions.
 
-On the fulfillment side, payment webhooks frequently retry on timeouts or arrive out of sequence (`payment_intent.payment_failed` landing after `checkout.session.completed`). `OrderFulfillmentLedger` tracks processed event IDs, enforces positive minor-unit amount and currency checks, serializes concurrent deliveries per order ID, and blocks backward state transitions.
+## Request & state flow
 
-## Files
+```mermaid
+flowchart LR
+  A["POST /webhooks/stripe"] --> B["Read raw Buffer (<= 1 MiB)"]
+  B --> C["Verify t=...,v1=... HMAC & replay window"]
+  C -- invalid --> D["HTTP 400"]
+  C -- valid --> E["OrderFulfillmentLedger (per-order lock)"]
+  E --> F{"Seen eventId?"}
+  F -- yes --> G["200 duplicate_event"]
+  F -- no --> H["Monotonic rank check: pending -> failed -> authorized -> paid -> fulfilled -> refunded"]
+  H --> I["Save to InMemoryLedgerStore or JsonFileLedgerStore"]
+```
 
-- `src/signature.ts`: `t=...,v1=...` header parsing (supporting rotated secrets), replay-window checks, and `timingSafeEqual` verification over raw request bytes.
-- `src/orderLedger.ts`: monotonic order state machine (`pending -> authorized -> paid -> fulfilled`), event deduplication, in-memory store, and atomic JSON snapshot store.
-- `src/server.ts`: Node HTTP handler reading bounded raw payloads (`1 MiB` default, HTTP `413` above limit) for `POST /webhooks/stripe`, `GET /orders/:id`, and `GET /health`.
+## Quick example
+
+```ts
+import {
+  InMemoryLedgerStore,
+  OrderFulfillmentLedger,
+  createWebhookServer,
+} from 'stripe-webhook-order-sync';
+
+const store = new InMemoryLedgerStore();
+await store.saveOrder({
+  orderId: 'ord_1042',
+  expectedAmountMinor: 4900,
+  currency: 'usd',
+  status: 'pending',
+  paidAmountMinor: 0,
+  lastEventId: null,
+  updatedAt: new Date().toISOString(),
+});
+
+const ledger = new OrderFulfillmentLedger(store, async (order) => {
+  // Trigger fulfillment once when transitioning to paid
+  console.log(`Fulfilling ${order.orderId}`);
+});
+
+const server = createWebhookServer({
+  webhookSecret: process.env.STRIPE_WEBHOOK_SECRET!,
+  ledger,
+});
+
+server.listen(3000);
+```
+
+### Endpoints
+
+- `POST /webhooks/stripe` — Validates `Stripe-Signature`, verifies amount/currency, and applies the event (`200`, `400`, `404`, `413`, `422`).
+- `GET /orders/:id` — Returns the current `OrderRecord` snapshot.
+- `GET /health` — Health probe (`{ "ok": true }`).
+
+## Structure
+
+- `src/signature.ts` — `t=...,v1=...` parser (supports rotated secrets), 300s replay window, and `timingSafeEqual` over raw bytes.
+- `src/orderLedger.ts` — Monotonic state machine, per-order concurrency serialization, and atomic `JsonFileLedgerStore` (`write + rename`).
+- `src/server.ts` — Zero-dependency `node:http` server with bounded payload reads.
 
 ## Run locally
 
