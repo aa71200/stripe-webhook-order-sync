@@ -58,15 +58,15 @@ server.listen(3000);
 
 ### Endpoints
 
-- `POST /webhooks/stripe` — Validates `Stripe-Signature`, verifies amount/currency, and applies the event (`200`, `400`, `404`, `413`, `422`).
-- `GET /orders/:id` — Returns the current `OrderRecord` snapshot.
-- `GET /health` — Health probe (`{ "ok": true }`).
+- `POST /webhooks/stripe`: Validates `Stripe-Signature`, verifies amount/currency, and applies the event (`200`, `400`, `404`, `413`, `422`).
+- `GET /orders/:id`: Returns the current `OrderRecord` snapshot.
+- `GET /health`: Health probe (`{ "ok": true }`).
 
 ## Structure
 
-- `src/signature.ts` — `t=...,v1=...` parser (supports rotated secrets), 300s replay window, and `timingSafeEqual` over raw bytes.
-- `src/orderLedger.ts` — Monotonic state machine, per-order concurrency serialization, and atomic `JsonFileLedgerStore` (`write + rename`).
-- `src/server.ts` — Zero-dependency `node:http` server with bounded payload reads.
+- `src/signature.ts`: `t=...,v1=...` parser (supports rotated secrets), 300s replay window, and `timingSafeEqual` over raw bytes.
+- `src/orderLedger.ts`: Monotonic state machine, per-order concurrency serialization, and atomic `JsonFileLedgerStore` (`write + rename`).
+- `src/server.ts`: Zero-dependency `node:http` server with bounded payload reads.
 
 ## Run locally
 
